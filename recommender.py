@@ -72,19 +72,18 @@ def get_semantic_recommendations(
         candidate_genres_list = df_meta.iloc[valid_indices]["genre_ids"].tolist()
 
         genre_similarity = []
+        len_target = len(target_genres)
         for g_arr in candidate_genres_list:
             g_set = set(g_arr) if g_arr is not None else set()
-            if not g_set:
+            if not g_set or len_target == 0:
                 genre_similarity.append(0.0)
             else:
-                inter = len(target_genres.intersection(g_set))
-                union = len(target_genres.union(g_set))
-                genre_similarity.append(inter / union if union > 0 else 0.0)
+                # Quanti generi del film di partenza sono coperti dal suggerimento
+                overlap = len(target_genres.intersection(g_set))
+                genre_similarity.append(overlap / len_target)
 
         genre_similarity = np.array(genre_similarity)
-
-        # 60% peso semantico, 40% affinità di genere
-        final_scores = (0.60 * candidate_scores) + (0.40 * genre_similarity)
+        final_scores = (0.65 * candidate_scores) + (0.35 * genre_similarity)
     else:
         final_scores = candidate_scores
 
