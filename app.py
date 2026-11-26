@@ -306,8 +306,11 @@ if query.strip():
             media_type_filter=media_type_filter
         )
 
-        # 2. Fallback istantaneo su TMDB se il titolo non è presente nel dataset offline o i file non ci sono
-        if raccomandati_filtrati is None:
+        # Debug visivo: ti dice subito quale motore sta rispondendo
+        if raccomandati_filtrati is not None:
+            st.caption("🟢 **Motore attivo:** Embeddings Semantici (all-MiniLM-L6-v2)")
+        else:
+            st.caption("🟡 **Motore attivo:** Fallback API TMDB (il titolo non è nel catalogo locale o i file mancano)")
             raccomandati_filtrati = get_filtered_recommendations(
                 media_id=media_id,
                 media_type=media_type,
@@ -318,12 +321,6 @@ if query.strip():
                 year_range=year_range,
                 max_total_results=MAX_CONSIGLIATI
             )
-
-        if not raccomandati_filtrati:
-            st.info(
-                "Nessun titolo simile soddisfa tutti i filtri impostati (voto, periodo, generi o abbonamenti streaming).")
-        else:
-            render_cards_grid(raccomandati_filtrati)
 
 else:
     col_head, col_rnd = st.columns([3, 1])

@@ -43,15 +43,14 @@ def get_semantic_recommendations(
 
     target_idx = int(match[0])
     target_vec = embeddings[target_idx]
+    target_genres = set(df_meta.iloc[target_idx].get("genre_ids", []))
 
-    # 2. Cosine Similarity vettorizzata (M @ v)
+    # Cosine Similarity
     similarities = np.dot(embeddings, target_vec)
 
-    # 3. Maschera di filtraggio vettoriale
+    # Maschera base
     mask = (df_meta.index != target_idx)
     mask &= (df_meta["vote_average"] >= min_rating)
-
-    # Gestione sicura degli anni anche in presenza di NaN
     years = df_meta["year"].fillna(0).astype(int)
     mask &= (years >= year_range[0]) & (years <= year_range[1])
 
@@ -62,9 +61,20 @@ def get_semantic_recommendations(
     if len(valid_indices) == 0:
         return []
 
-    # Ordina i candidati per similarità decrescente
-    filtered_scores = similarities[valid_indices]
-    sorted_order = np.argsort(-filtered_scores)
+    # APPLICA GENRE OVERLAP BOOST:
+    # Se il film ha generi in comune col film cercato, diamo un piccolo bonus allo score (+0.08 per genere)
+    # in modo da privilegiare l'universo/ambientazione (es. Fantasy/Avventura)
+    final_scores = similarities[valid_indices].copy()
+
+    if target_genres:
+        candidate_genres = df_meta.iloc[valid_indices]["genre_ids"].tolist()
+        boosts = np.array([
+            len(set(g_list).intersection(target_genres)) * 0.05
+            for g_list in candidate_genres
+        ])
+        final_scores += boosts
+
+    sorted_order = np.argsort(-final_scores)
     top_indices = valid_indices[sorted_order]
 
     # 4. Filtraggio per generi e provider sui candidati ordinati
