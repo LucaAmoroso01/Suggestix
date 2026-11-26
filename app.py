@@ -294,7 +294,6 @@ if query.strip():
         st.subheader("💡 Titoli simili consigliati")
         MAX_CONSIGLIATI = 16
 
-        # 1. Prova prima il motore semantico offline
         raccomandati_filtrati = get_semantic_recommendations(
             target_id=media_id,
             target_media_type=media_type,
@@ -306,11 +305,10 @@ if query.strip():
             media_type_filter=media_type_filter
         )
 
-        # Debug visivo: ti dice subito quale motore sta rispondendo
         if raccomandati_filtrati is not None:
-            st.caption("🟢 **Motore attivo:** Embeddings Semantici (all-MiniLM-L6-v2)")
+            st.caption(f"🟢 **Motore attivo:** Embeddings Semantici — Trovati {len(raccomandati_filtrati)} elementi")
         else:
-            st.caption("🟡 **Motore attivo:** Fallback API TMDB (il titolo non è nel catalogo locale o i file mancano)")
+            st.caption("🟡 **Motore attivo:** Fallback API TMDB")
             raccomandati_filtrati = get_filtered_recommendations(
                 media_id=media_id,
                 media_type=media_type,
@@ -322,10 +320,14 @@ if query.strip():
                 max_total_results=MAX_CONSIGLIATI
             )
 
-            if not raccomandati_filtrati:
-                st.info("Nessun titolo simile soddisfa tutti i filtri impostati.")
-            else:
+        if not raccomandati_filtrati:
+            st.info("Nessun titolo simile soddisfa tutti i filtri impostati.")
+        else:
+            try:
                 render_cards_grid(raccomandati_filtrati)
+            except Exception as e:
+                st.error(f"Errore nel rendering delle card: {e}")
+                st.write(raccomandati_filtrati[:2])  # Mostra la struttura del primo record per capire il crash
 
 else:
     col_head, col_rnd = st.columns([3, 1])
