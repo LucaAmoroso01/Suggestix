@@ -21,14 +21,14 @@ def load_semantic_catalog():
 
 
 def get_semantic_recommendations(
-        target_id: int,
-        target_media_type: str,
-        top_k: int = 16,
-        min_rating: float = 6.0,
-        genre_names: tuple[str, ...] = (),
-        year_range: tuple[int, int] = (1970, 2026),
-        provider_ids: tuple[int, ...] = None,
-        media_type_filter: str = "all"
+    target_id: int,
+    target_media_type: str,
+    top_k: int = 16,
+    min_rating: float = 6.0,
+    genre_names: tuple[str, ...] = (),
+    year_range: tuple[int, int] = (1970, 2026),
+    provider_ids: tuple[int, ...] = None,
+    media_type_filter: str = "all",
 ):
     df_meta, embeddings = load_semantic_catalog()
 
@@ -38,82 +38,112 @@ def get_semantic_recommendations(
     target_id = int(target_id)
     df_ids = df_meta["id"].astype(int)
 
-    match = df_meta.index[(df_ids == target_id) & (df_meta["media_type"] == target_media_type)]
+    match = df_meta.index[
+        (df_ids == target_id) & (df_meta["media_type"] == target_media_type)
+    ]
     if len(match) == 0:
         return None
 
     target_idx = int(match[0])
     target_vec = embeddings[target_idx]
+    target_row = df_meta.iloc[target_idx]
 
-    # Recupera i generi del titolo cercato
-    target_genres = set(df_meta.iloc[target_idx].get("genre_ids", []))
+    target_genres = set(target_row.get("genre_ids", []))
+    len_target_g = len(target_genres)
+    target_coll = target_row.get("collection_id")
+    is_target_anim = 16 in target_genres
 
-    # 1. Somiglianza semantica (cosine similarity)
+    # 1. Vector cosine similarity computation
     similarities = np.dot(embeddings, target_vec)
 
-    # 2. Maschera di filtraggio
-    mask = (df_meta.index != target_idx)
-    mask &= (df_meta["vote_average"] >= min_rating)
+    # 2. Base catalog constraints
+    mask = df_meta.index != target_idx
+    mask &= df_meta["vote_average"] >= min_rating
 
-    years = pd.to_numeric(df_meta["year"], errors="coerce").fillna(0).astype(int)
+    years = (
+        pd.to_numeric(df_meta["year"], errors="coerce").fillna(0).astype(int)
+    )
     mask &= (years >= year_range[0]) & (years <= year_range[1])
 
     if media_type_filter != "all":
-        mask &= (df_meta["media_type"] == media_type_filter)
+        mask &= df_meta["media_type"] == media_type_filter
 
     valid_indices = np.where(mask)[0]
     if len(valid_indices) == 0:
         return []
 
-    # 3. Punteggio Ibrido: Semantica + Jaccard sui generi condivisi
-    candidate_scores = similarities[valid_indices].copy()
+    # 3. Universal hybrid scoring
+    final_scores = []
+    for idx in valid_indices:
+        sem_score = float(similarities[idx])
+        c_row = df_meta.iloc[idx]
+        c_genres = set(c_row.get("genre_ids", []))
 
-    if target_genres:
-        candidate_genres_list = df_meta.iloc[valid_indices]["genre_ids"].tolist()
+        # Asymmetric genre coverage
+        overlap = target_genres.intersection(c_genres)
+        raw_cov = (len(overlap) / len_target_g) if len_target_g > 0 else 0.0
+        genre_coverage = np.sqrt(raw_cov)
 
-        genre_similarity = []
-        len_target = len(target_genres)
-        for g_arr in candidate_genres_list:
-            g_set = set(g_arr) if g_arr is not None else set()
-            if not g_set or len_target == 0:
-                genre_similarity.append(0.0)
-            else:
-                # Quanti generi del film di partenza sono coperti dal suggerimento
-                overlap = len(target_genres.intersection(g_set))
-                genre_similarity.append(overlap / len_target)
+        # TMDB collection franchise affinity
+        c_coll = c_row.get("collection_id")
+        saga_boost = (
+            0.18
+            if (
+                target_coll is not None
+                and c_coll is not None
+                and not pd.isna(target_coll)
+                and not pd.isna(c_coll)
+                and target_coll == c_coll
+            )
+            else 0.0
+        )
 
-        genre_similarity = np.array(genre_similarity)
-        final_scores = (0.65 * candidate_scores) + (0.35 * genre_similarity)
-    else:
-        final_scores = candidate_scores
+        # Visual medium alignment (Live-action vs. Animation)
+        is_cand_anim = 16 in c_genres
+        anim_penalty = 0.08 if (is_target_anim != is_cand_anim) else 0.0
 
+        # General scoring formula
+        score = (
+            (0.75 * sem_score)
+            + (0.25 * genre_coverage)
+            + saga_boost
+            - anim_penalty
+        )
+        final_scores.append(score)
+
+    final_scores = np.array(final_scores)
     sorted_order = np.argsort(-final_scores)
     top_indices = valid_indices[sorted_order]
 
-    # 4. Estrazione risultati formattati
+    # 4. Interface filters and serialization
     results = []
     for idx in top_indices:
         row = df_meta.iloc[idx].to_dict()
 
-        # Filtro generi esplicito selezionato dall'utente
         if genre_names and len(genre_names) > 0:
             raw_genres = row.get("genre_ids")
             if raw_genres is not None:
                 g_list = list(raw_genres)
-                nomi_g = [GENRE_ID_TO_NAME.get(int(gid)) for gid in g_list if int(gid) in GENRE_ID_TO_NAME]
+                nomi_g = [
+                    GENRE_ID_TO_NAME.get(int(gid))
+                    for gid in g_list
+                    if int(gid) in GENRE_ID_TO_NAME
+                ]
                 if not any(g in genre_names for g in nomi_g):
                     continue
             else:
                 continue
 
-        # Filtro provider streaming selezionato dall'utente
         if provider_ids and len(provider_ids) > 0:
             provs = get_watch_providers(int(row["id"]), str(row["media_type"]))
-            p_ids = [p["provider_id"] for p in provs if isinstance(p, dict) and "provider_id" in p]
+            p_ids = [
+                p["provider_id"]
+                for p in provs
+                if isinstance(p, dict) and "provider_id" in p
+            ]
             if not any(pid in provider_ids for pid in p_ids):
                 continue
 
-        # Normalizzazione chiavi per render_cards_grid
         m_type = str(row["media_type"])
         if m_type == "tv" and not row.get("name"):
             row["name"] = row.get("title")
