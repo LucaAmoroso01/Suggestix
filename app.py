@@ -148,7 +148,7 @@ def render_cards_grid(items: list[dict]):
 
 
 # URL pubblico dell'icona dal tuo repository GitHub (usato da Safari/Chrome su mobile)
-ICON_URL = "https://raw.githubusercontent.com/LucaAmoroso01/Suggestix/main/icon.jpg"
+ICON_URL = "https://github.com/LucaAmoroso01/Suggestix/blob/main/icon.jpg"
 
 # Configurazione della pagina (usa direttamente il file locale per la scheda del browser)
 st.set_page_config(
