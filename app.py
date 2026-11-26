@@ -322,6 +322,11 @@ if query.strip():
                 max_total_results=MAX_CONSIGLIATI
             )
 
+            if not raccomandati_filtrati:
+                st.info("Nessun titolo simile soddisfa tutti i filtri impostati.")
+            else:
+                render_cards_grid(raccomandati_filtrati)
+
 else:
     col_head, col_rnd = st.columns([3, 1])
     with col_head:
