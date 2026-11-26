@@ -1,122 +1,24 @@
 from __future__ import annotations
-import os
 import random
-import requests
 import streamlit as st
 import streamlit.components.v1 as components
-from dotenv import load_dotenv
-
-load_dotenv()
-TMDB_TOKEN = os.getenv("TMDB_READ_TOKEN")
+from config import UNIFIED_GENRES, GENRE_ID_TO_NAME, POPULAR_PROVIDERS
+from tmdb_api import (
+    TMDB_TOKEN,
+    get_overview_with_fallback,
+    get_watch_providers,
+    get_trailer_url,
+    search_media,
+    get_filtered_recommendations,
+    discover_single_page,
+)
 
 if not TMDB_TOKEN:
-    st.error("Chiave TMDB_READ_TOKEN non trovata nel file .env! Verificala prima di proseguire.")
+    st.error("Chiave TMDB_READ_TOKEN non configurata né in .env né nei Secrets di Streamlit!")
     st.stop()
 
-BASE_URL = "https://api.themoviedb.org/3"
-HEADERS = {
-    "accept": "application/json",
-    "Authorization": f"Bearer {TMDB_TOKEN}"
-}
-
-# --- MAPPA GENERI UNIFICATA ---
-UNIFIED_GENRES = {
-    "Azione & Avventura": {"movie": [28, 12], "tv": [10759]},
-    "Animazione": {"movie": [16], "tv": [16]},
-    "Commedia": {"movie": [35], "tv": [35]},
-    "Crime": {"movie": [80], "tv": [80]},
-    "Documentario": {"movie": [99], "tv": [99]},
-    "Dramma": {"movie": [18], "tv": [18]},
-    "Famiglia": {"movie": [10751], "tv": [10751]},
-    "Fantascienza & Fantasy": {"movie": [878, 14], "tv": [10765]},
-    "Guerra": {"movie": [10752], "tv": [10768]},
-    "Horror": {"movie": [27], "tv": [27]},
-    "K-Drama": {"movie": [18], "tv": [18], "original_language": "ko"},
-    "Mistero": {"movie": [9648], "tv": [9648]},
-    "Musica": {"movie": [10402], "tv": [10402]},
-    "Romance": {"movie": [10749], "tv": [10749]},
-    "Storia": {"movie": [36], "tv": [36]},
-    "Thriller": {"movie": [53], "tv": [53]},
-    "Western": {"movie": [37], "tv": [37]},
-}
-
-GENRE_ID_TO_NAME = {}
-for nome, mapping in UNIFIED_GENRES.items():
-    if nome == "K-Drama":
-        continue
-    for mid in mapping.get("movie", []):
-        GENRE_ID_TO_NAME[mid] = nome
-    for tid in mapping.get("tv", []):
-        GENRE_ID_TO_NAME[tid] = nome
-
-POPULAR_PROVIDERS = {
-    "Netflix": [8],
-    "Amazon Prime Video": [119],
-    "Disney+": [337],
-    "Now TV": [39],
-    "TIMVISION": [109],
-    "Apple TV+": [350, 1853],
-    "Paramount+": [531, 582],
-    "Max / HBO Max": [1899, 1825],
-    "Sky Go": [29],
-    "RaiPlay": [222],
-    "Mediaset Infinity": [538, 583],
-    "Discovery+": [524, 581],
-    "Crunchyroll": [283],
-    "MUBI": [11, 201]
-}
-
-# --- FUNZIONI API CON CACHING ---
-@st.cache_data(ttl=86400)
-def get_overview_with_fallback(media_id: int, media_type: str, initial_overview: str | None) -> tuple[str, bool]:
-    """Restituisce la trama; se assente in italiano, recupera quella in inglese."""
-    if initial_overview and initial_overview.strip():
-        return initial_overview.strip(), False
-
-    endpoint = f"{BASE_URL}/{media_type}/{media_id}"
-    try:
-        res = requests.get(endpoint, headers=HEADERS, params={"language": "en-US"}, timeout=4)
-        if res.status_code == 200:
-            en_overview = res.json().get("overview", "").strip()
-            if en_overview:
-                return en_overview, True
-    except Exception:
-        pass
-
-    return "Nessuna trama disponibile né in italiano né in inglese.", False
-
-@st.cache_data(ttl=86400)
-def get_watch_providers(media_id: int, media_type: str) -> list[dict]:
-    """Recupera le piattaforme di streaming in abbonamento disponibili in Italia."""
-    endpoint = f"{BASE_URL}/{media_type}/{media_id}/watch/providers"
-    try:
-        res = requests.get(endpoint, headers=HEADERS, timeout=4)
-        if res.status_code == 200:
-            results = res.json().get("results", {})
-            it_providers = results.get("IT", {})
-            return it_providers.get("flatrate", [])
-    except Exception:
-        pass
-    return []
-
-@st.cache_data(ttl=86400)
-def get_trailer_url(media_id: int, media_type: str) -> str | None:
-    """Recupera il trailer ufficiale YouTube cercando prima in italiano, poi originale."""
-    for lang in ("it-IT", "en-US"):
-        endpoint = f"{BASE_URL}/{media_type}/{media_id}/videos"
-        try:
-            res = requests.get(endpoint, headers=HEADERS, params={"language": lang}, timeout=4)
-            if res.status_code == 200:
-                videos = res.json().get("results", [])
-                for v in videos:
-                    if v.get("site") == "YouTube" and v.get("type") in ("Trailer", "Teaser"):
-                        return f"https://www.youtube.com/watch?v={v['key']}"
-        except Exception:
-            pass
-    return None
 
 def render_providers_icons_only(providers: list[dict]):
-    """Mostra i provider su una riga orizzontale scorrevole fluida."""
     if not providers:
         return
 
@@ -183,160 +85,8 @@ def render_providers_icons_only(providers: list[dict]):
     """
     components.html(html_content, height=52)
 
-def search_media(query: str, media_type_filter: str) -> list[dict]:
-    """Cerca titoli rispettando il filtro sul tipo di media."""
-    if media_type_filter == "all":
-        endpoint = f"{BASE_URL}/search/multi"
-        params = {"query": query, "language": "it-IT", "page": 1}
-        res = requests.get(endpoint, headers=HEADERS, params=params, timeout=6)
-        if res.status_code != 200:
-            return []
-        return [item for item in res.json().get("results", []) if item.get("media_type") in ("movie", "tv")]
-    else:
-        endpoint = f"{BASE_URL}/search/{media_type_filter}"
-        params = {"query": query, "language": "it-IT", "page": 1}
-        res = requests.get(endpoint, headers=HEADERS, params=params, timeout=6)
-        if res.status_code != 200:
-            return []
-        results = res.json().get("results", [])
-        for item in results:
-            item["media_type"] = media_type_filter
-        return results
-
-@st.cache_data(ttl=1800)
-def get_filtered_recommendations(
-    media_id: int,
-    media_type: str,
-    min_rating: float,
-    sort_by: str,
-    genre_names: tuple[str, ...],
-    provider_ids: tuple[int, ...] | None,
-    year_range: tuple[int, int],
-    max_total_results: int = 16
-) -> list[dict]:
-    """Recupera fino a 3 pagine di raccomandazioni e le filtra per parametri utente."""
-    raw_pool = []
-    for p in range(1, 4):
-        endpoint = f"{BASE_URL}/{media_type}/{media_id}/recommendations"
-        res = requests.get(endpoint, headers=HEADERS, params={"language": "it-IT", "page": p}, timeout=6)
-        if res.status_code != 200:
-            break
-        data = res.json()
-        results = data.get("results", [])
-        if not results:
-            break
-        raw_pool.extend(results)
-        if p >= data.get("total_pages", 1):
-            break
-
-    min_y, max_y = year_range
-    filtrati = []
-
-    for r in raw_pool:
-        if r.get("vote_average", 0) < min_rating:
-            continue
-
-        date_str = r.get("release_date") if media_type == "movie" else r.get("first_air_date")
-        if date_str and len(date_str) >= 4 and date_str[:4].isdigit():
-            anno = int(date_str[:4])
-            if anno < min_y or anno > max_y:
-                continue
-        elif min_y > 1970:
-            continue
-
-        if genre_names:
-            nomi_g = [GENRE_ID_TO_NAME.get(gid) for gid in r.get("genre_ids", []) if gid in GENRE_ID_TO_NAME]
-            if r.get("original_language") == "ko" and 18 in r.get("genre_ids", []):
-                nomi_g.append("K-Drama")
-            if not any(g in genre_names for g in nomi_g):
-                continue
-
-        if provider_ids:
-            item_provs = get_watch_providers(r["id"], media_type)
-            item_prov_ids = [p["provider_id"] for p in item_provs if "provider_id" in p]
-            if not any(pid in provider_ids for pid in item_prov_ids):
-                continue
-
-        r["media_type"] = media_type
-        filtrati.append(r)
-
-    if sort_by.startswith("vote_average"):
-        filtrati.sort(key=lambda x: x.get("vote_average", 0), reverse=True)
-    else:
-        filtrati.sort(key=lambda x: x.get("popularity", 0), reverse=True)
-
-    return filtrati[:max_total_results]
-
-@st.cache_data(ttl=1800)
-def discover_single_page(
-    media_type_filter: str, 
-    genre_names: tuple[str, ...], 
-    min_rating: float, 
-    sort_by: str, 
-    provider_ids: tuple[int, ...] | None,
-    year_range: tuple[int, int],
-    page: int
-) -> tuple[list[dict], bool, int]:
-    """Scarica 1 pagina escludendo cortometraggi (< 60 min)."""
-    target_types = ["movie", "tv"] if media_type_filter == "all" else [media_type_filter]
-    collected = []
-    has_next = False
-    total_pages_detected = 1
-
-    for m_type in target_types:
-        params = {
-            "language": "it-IT",
-            "page": page,
-            "sort_by": sort_by,
-            "vote_average.gte": min_rating,
-            "vote_count.gte": 25,
-            "watch_region": "IT"
-        }
-        
-        min_y, max_y = year_range
-        if m_type == "movie":
-            params["primary_release_date.gte"] = f"{min_y}-01-01"
-            params["primary_release_date.lte"] = f"{max_y}-12-31"
-            params["with_runtime.gte"] = 60
-        else:
-            params["first_air_date.gte"] = f"{min_y}-01-01"
-            params["first_air_date.lte"] = f"{max_y}-12-31"
-
-        if genre_names:
-            ids_for_type = []
-            for g_name in genre_names:
-                cfg = UNIFIED_GENRES.get(g_name, {})
-                ids_for_type.extend(cfg.get(m_type, []))
-                if "original_language" in cfg:
-                    params["with_original_language"] = cfg["original_language"]
-
-            if ids_for_type:
-                params["with_genres"] = "|".join(map(str, ids_for_type))
-
-        if provider_ids:
-            params["with_watch_providers"] = "|".join(map(str, provider_ids))
-            params["with_watch_monetization_types"] = "flatrate"
-        
-        res = requests.get(f"{BASE_URL}/discover/{m_type}", headers=HEADERS, params=params, timeout=6)
-        if res.status_code == 200:
-            data = res.json()
-            raw = data.get("results", [])
-            for item in raw:
-                item["media_type"] = m_type
-            collected.extend(raw)
-            total_pages_detected = max(total_pages_detected, data.get("total_pages", 1))
-            if page < data.get("total_pages", 1):
-                has_next = True
-
-    if sort_by.startswith("vote_average"):
-        collected.sort(key=lambda x: x.get("vote_average", 0), reverse=True)
-    else:
-        collected.sort(key=lambda x: x.get("popularity", 0), reverse=True)
-
-    return collected[:16], has_next, total_pages_detected
 
 def render_cards_grid(items: list[dict]):
-    """Griglia 4x4 istantanea con lazy-loading dei dettagli."""
     if not items:
         return
 
@@ -372,7 +122,6 @@ def render_cards_grid(items: list[dict]):
                     )
                     
                     with st.expander("Dettagli"):
-                        # Esegue le chiamate solo quando l'utente espande la card
                         trama_testo, is_en = get_overview_with_fallback(r["id"], m_type, r.get("overview"))
                         if is_en:
                             st.caption("⚠️ *Trama in inglese:*")
@@ -398,7 +147,8 @@ def render_cards_grid(items: list[dict]):
                             st.markdown("**Streaming:**")
                             render_providers_icons_only(provs)
 
-# --- CONFIGURAZIONE E STILI ---
+
+# Configurazione e stile
 st.set_page_config(page_title="Suggestix", page_icon="🎬", layout="wide")
 
 if "current_page" not in st.session_state:
@@ -408,19 +158,19 @@ if "last_query" not in st.session_state:
 if "random_pick" not in st.session_state:
     st.session_state.random_pick = None
 
-# CSS globale: rimozione header sviluppatore Streamlit + layout compatto
 st.markdown("""
 <style>
-  header[data-testid="stHeader"] {
+  header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], #MainMenu {
     display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
   }
   footer {
     display: none !important;
   }
   .block-container {
-    padding-top: 2rem !important;
+    padding-top: 1.5rem !important;
   }
-
   .movie-poster-wrap {
     width: 100%;
     height: 240px;
@@ -449,7 +199,6 @@ st.markdown("""
     line-height: 1.3;
     margin-bottom: 6px;
   }
-
   div[data-baseweb="popover"], div[data-baseweb="popover"] > div {
     max-height: none !important;
     overflow: visible !important;
@@ -484,15 +233,11 @@ if query != st.session_state.last_query:
     st.session_state.last_query = query
     st.session_state.random_pick = None
 
-# Filtri: Riga 1
+# Riga Filtri 1
 col_tipo, col_gen, col_rat, col_sort = st.columns([1.2, 2, 1, 1.2])
 
 with col_tipo:
-    opzioni_tipo = {
-        "Tutti": "all",
-        "Solo Film": "movie",
-        "Solo Serie TV": "tv"
-    }
+    opzioni_tipo = {"Tutti": "all", "Solo Film": "movie", "Solo Serie TV": "tv"}
     scelta_tipo_label = st.selectbox("Tipo:", list(opzioni_tipo.keys()))
     media_type_filter = opzioni_tipo[scelta_tipo_label]
 
@@ -510,7 +255,7 @@ with col_sort:
     ordinamento = st.selectbox("Ordina per:", ["Popolarità", "Voto medio più alto"])
     sort_key = "vote_average.desc" if ordinamento == "Voto medio più alto" else "popularity.desc"
 
-# Filtri: Riga 2 (Periodo di uscita e Piattaforme streaming)
+# Riga Filtri 2
 col_yr, col_prov = st.columns([1.5, 2.5])
 
 with col_yr:
@@ -529,7 +274,7 @@ for nome in selected_providers_names:
 
 st.divider()
 
-# --- LOGICA APPLICATIVA ---
+# Rendering pagina
 if query.strip():
     risultati = search_media(query.strip(), media_type_filter)
     
