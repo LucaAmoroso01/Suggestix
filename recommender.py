@@ -21,21 +21,20 @@ def load_semantic_catalog():
 
 
 def get_semantic_recommendations(
-    target_id: int,
-    target_media_type: str,
-    top_k: int = 16,
-    min_rating: float = 6.0,
-    genre_names: tuple[str, ...] = (),
-    year_range: tuple[int, int] = (1970, 2026),
-    provider_ids: tuple[int, ...] = None,
-    media_type_filter: str = "all"
+        target_id: int,
+        target_media_type: str,
+        top_k: int = 16,
+        min_rating: float = 6.0,
+        genre_names: tuple[str, ...] = (),
+        year_range: tuple[int, int] = (1970, 2026),
+        provider_ids: tuple[int, ...] = None,
+        media_type_filter: str = "all"
 ):
     df_meta, embeddings = load_semantic_catalog()
 
     if df_meta is None or embeddings is None:
         return None
 
-    # Cast esplicito dell'id per sicurezza
     target_id = int(target_id)
     df_ids = df_meta["id"].astype(int)
 
@@ -46,15 +45,16 @@ def get_semantic_recommendations(
     target_idx = int(match[0])
     target_vec = embeddings[target_idx]
 
-    # Generi del titolo cercato (es. [12, 14, 28] per Il Signore degli Anelli)
+    # Recupera i generi del titolo cercato
     target_genres = set(df_meta.iloc[target_idx].get("genre_ids", []))
 
-    # 1. Somiglianza semantica pura tra trame (valori tra ~0.3 e 0.9)
-    semantic_scores = np.dot(embeddings, target_vec)
+    # 1. Somiglianza semantica (cosine similarity)
+    similarities = np.dot(embeddings, target_vec)
 
-    # Maschera base
+    # 2. Maschera di filtraggio
     mask = (df_meta.index != target_idx)
     mask &= (df_meta["vote_average"] >= min_rating)
+
     years = pd.to_numeric(df_meta["year"], errors="coerce").fillna(0).astype(int)
     mask &= (years >= year_range[0]) & (years <= year_range[1])
 
@@ -65,10 +65,8 @@ def get_semantic_recommendations(
     if len(valid_indices) == 0:
         return []
 
-    # 2. CALCOLO PUNTEGGIO IBRIDO
-    # Se il titolo cercato ha generi, calcoliamo l'indice di Jaccard sui generi:
-    # Jaccard = |Generi_in_comune| / |Totale_generi_unici|
-    candidate_scores = semantic_scores[valid_indices].copy()
+    # 3. Punteggio Ibrido: Semantica + Jaccard sui generi condivisi
+    candidate_scores = similarities[valid_indices].copy()
 
     if target_genres:
         candidate_genres_list = df_meta.iloc[valid_indices]["genre_ids"].tolist()
@@ -85,9 +83,7 @@ def get_semantic_recommendations(
 
         genre_similarity = np.array(genre_similarity)
 
-        # Formula combinata: 60% semantica + 40% affinità di genere
-        # In questo modo una commedia con trama simile prenderà 0 sui generi e scivolerà in fondo,
-        # mentre saghe fantasy/avventura schizzeranno in cima.
+        # 60% peso semantico, 40% affinità di genere
         final_scores = (0.60 * candidate_scores) + (0.40 * genre_similarity)
     else:
         final_scores = candidate_scores
@@ -95,12 +91,12 @@ def get_semantic_recommendations(
     sorted_order = np.argsort(-final_scores)
     top_indices = valid_indices[sorted_order]
 
-    # Seleziona i risultati applicando eventuali filtri secondari
+    # 4. Estrazione risultati formattati
     results = []
     for idx in top_indices:
         row = df_meta.iloc[idx].to_dict()
 
-        # Filtro generi (solo se l'utente ha selezionato generi espliciti nella UI)
+        # Filtro generi esplicito selezionato dall'utente
         if genre_names and len(genre_names) > 0:
             raw_genres = row.get("genre_ids")
             if raw_genres is not None:
@@ -111,7 +107,7 @@ def get_semantic_recommendations(
             else:
                 continue
 
-        # Filtro provider (solo se specificato)
+        # Filtro provider streaming selezionato dall'utente
         if provider_ids and len(provider_ids) > 0:
             provs = get_watch_providers(int(row["id"]), str(row["media_type"]))
             p_ids = [p["provider_id"] for p in provs if isinstance(p, dict) and "provider_id" in p]
