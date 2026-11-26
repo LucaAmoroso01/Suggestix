@@ -3,6 +3,8 @@ import random
 import streamlit as st
 import streamlit.components.v1 as components
 from recommender import get_semantic_recommendations
+from config import UNIFIED_GENRES, GENRE_ID_TO_NAME, POPULAR_PROVIDERS
+from tmdb_api import (
     TMDB_TOKEN,
     get_overview_with_fallback,
     get_watch_providers,
