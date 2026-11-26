@@ -2,8 +2,7 @@ from __future__ import annotations
 import random
 import streamlit as st
 import streamlit.components.v1 as components
-from config import UNIFIED_GENRES, GENRE_ID_TO_NAME, POPULAR_PROVIDERS
-from tmdb_api import (
+from recommender import get_semantic_recommendations
     TMDB_TOKEN,
     get_overview_with_fallback,
     get_watch_providers,
@@ -148,8 +147,15 @@ def render_cards_grid(items: list[dict]):
                             render_providers_icons_only(provs)
 
 
-# Configurazione e stile
-st.set_page_config(page_title="Suggestix", page_icon="🎬", layout="wide")
+# URL pubblico dell'icona dal tuo repository GitHub (usato da Safari/Chrome su mobile)
+ICON_URL = "https://raw.githubusercontent.com/LucaAmoroso01/Suggestix/main/icon.jpg"
+
+# Configurazione della pagina (usa direttamente il file locale per la scheda del browser)
+st.set_page_config(
+    page_title="Suggestix",
+    page_icon="icon.jpg",
+    layout="wide"
+)
 
 if "current_page" not in st.session_state:
     st.session_state.current_page = 1
@@ -158,67 +164,19 @@ if "last_query" not in st.session_state:
 if "random_pick" not in st.session_state:
     st.session_state.random_pick = None
 
-st.markdown("""
+st.markdown(f"""
+<head>
+  <link rel="apple-touch-icon" href="{ICON_URL}">
+  <link rel="icon" type="image/jpeg" href="{ICON_URL}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Suggestix">
+</head>
 <style>
-  header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], #MainMenu {
+  header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], #MainMenu {{
     display: none !important;
     visibility: hidden !important;
     height: 0 !important;
-  }
-  footer {
-    display: none !important;
-  }
-  .block-container {
-    padding-top: 1.5rem !important;
-  }
-  .movie-poster-wrap {
-    width: 100%;
-    height: 240px;
-    border-radius: 8px;
-    overflow: hidden;
-    background-color: rgba(255, 255, 255, 0.03);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 6px;
-  }
-  .movie-poster-img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 8px;
-  }
-  .movie-poster-wrap.no-img {
-    border: 1px dashed rgba(255, 255, 255, 0.2);
-    color: #64748b;
-    font-size: 0.8rem;
-  }
-  .movie-title-box {
-    min-height: 48px;
-    font-size: 0.9rem;
-    line-height: 1.3;
-    margin-bottom: 6px;
-  }
-  div[data-baseweb="popover"], div[data-baseweb="popover"] > div {
-    max-height: none !important;
-    overflow: visible !important;
-  }
-  div[data-baseweb="menu"] {
-    max-height: 200px !important;
-    overflow-y: auto !important;
-    overscroll-behavior: contain !important;
-  }
-  ul[data-baseweb="menu"] {
-    max-height: none !important;
-    overflow: visible !important;
-  }
-  ul[data-baseweb="menu"] li, ul[data-baseweb="menu"] li[aria-selected="true"], ul[data-baseweb="menu"] li div {
-    background-color: transparent !important;
-  }
-  ul[data-baseweb="menu"] li:hover, ul[data-baseweb="menu"] li:hover div {
-    background-color: rgba(255, 255, 255, 0.1) !important;
-  }
-</style>
+  }}
 """, unsafe_allow_html=True)
 
 st.title("🎬 Suggestix")
@@ -331,22 +289,37 @@ if query.strip():
                 st.markdown("**Disponibile in streaming su:**")
                 render_providers_icons_only(provs_sel)
 
-        st.subheader("Titoli simili consigliati")
+        st.subheader("💡 Titoli simili consigliati")
         MAX_CONSIGLIATI = 16
 
-        raccomandati_filtrati = get_filtered_recommendations(
-            media_id=media_id,
-            media_type=media_type,
+        # 1. Prova prima il motore semantico offline
+        raccomandati_filtrati = get_semantic_recommendations(
+            target_id=media_id,
+            target_media_type=media_type,
+            top_k=MAX_CONSIGLIATI,
             min_rating=min_rating,
-            sort_by=sort_key,
             genre_names=tuple(filtro_generi),
-            provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
             year_range=year_range,
-            max_total_results=MAX_CONSIGLIATI
+            provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
+            media_type_filter=media_type_filter
         )
 
+        # 2. Fallback istantaneo su TMDB se il titolo non è presente nel dataset offline o i file non ci sono
+        if raccomandati_filtrati is None:
+            raccomandati_filtrati = get_filtered_recommendations(
+                media_id=media_id,
+                media_type=media_type,
+                min_rating=min_rating,
+                sort_by=sort_key,
+                genre_names=tuple(filtro_generi),
+                provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
+                year_range=year_range,
+                max_total_results=MAX_CONSIGLIATI
+            )
+
         if not raccomandati_filtrati:
-            st.info("Nessun titolo simile soddisfa tutti i filtri impostati (voto, periodo, generi o abbonamenti streaming).")
+            st.info(
+                "Nessun titolo simile soddisfa tutti i filtri impostati (voto, periodo, generi o abbonamenti streaming).")
         else:
             render_cards_grid(raccomandati_filtrati)
 
