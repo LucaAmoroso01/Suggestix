@@ -21,14 +21,15 @@ def load_semantic_catalog():
 
 
 def get_semantic_recommendations(
-    target_id: int,
-    target_media_type: str,
-    top_k: int = 16,
-    min_rating: float = 6.0,
-    genre_names: tuple[str, ...] = (),
-    year_range: tuple[int, int] = (1970, 2026),
-    provider_ids: tuple[int, ...] = None,
-    media_type_filter: str = "all",
+        target_id: int,
+        target_media_type: str,
+        top_k: int = 16,
+        min_rating: float = 6.0,
+        languages: tuple[str, ...] = (),
+        genre_names: tuple[str, ...] = (),
+        year_range: tuple[int, int] = (1970, 2026),
+        provider_ids: tuple[int, ...] = None,
+        media_type_filter: str = "all",
 ):
     df_meta, embeddings = load_semantic_catalog()
 
@@ -40,7 +41,7 @@ def get_semantic_recommendations(
 
     match = df_meta.index[
         (df_ids == target_id) & (df_meta["media_type"] == target_media_type)
-    ]
+        ]
     if len(match) == 0:
         return None
 
@@ -48,17 +49,26 @@ def get_semantic_recommendations(
     target_vec = embeddings[target_idx]
     target_row = df_meta.iloc[target_idx]
 
-    target_genres = set(target_row.get("genre_ids", []))
+    # Parsing robusto dei generi target (conversione esplicita a int nativo)
+    raw_target_genres = target_row.get("genre_ids", [])
+    target_genres = {
+        int(x) for x in raw_target_genres
+        if str(x).isdigit() or isinstance(x, (int, np.integer))
+    }
     len_target_g = len(target_genres)
     target_coll = target_row.get("collection_id")
     is_target_anim = 16 in target_genres
 
-    # 1. Vector cosine similarity computation
+    # 1. Calcolo affinità semantica (dot product su vettori normalizzati L2)
     similarities = np.dot(embeddings, target_vec)
 
-    # 2. Base catalog constraints
+    # 2. Maschera di filtraggio su catalogo
     mask = df_meta.index != target_idx
     mask &= df_meta["vote_average"] >= min_rating
+
+    # Filtro sulla lingua originale (se selezionata nella UI)
+    if languages and len(languages) > 0 and "original_language" in df_meta.columns:
+        mask &= df_meta["original_language"].isin(languages)
 
     years = (
         pd.to_numeric(df_meta["year"], errors="coerce").fillna(0).astype(int)
@@ -72,42 +82,55 @@ def get_semantic_recommendations(
     if len(valid_indices) == 0:
         return []
 
-    # 3. Universal hybrid scoring
+    # 3. Calcolo score ibrido universale
     final_scores = []
     for idx in valid_indices:
         sem_score = float(similarities[idx])
         c_row = df_meta.iloc[idx]
-        c_genres = set(c_row.get("genre_ids", []))
 
-        # Asymmetric genre coverage
+        # Generi candidato normalizzati
+        raw_c_genres = c_row.get("genre_ids", [])
+        c_genres = {
+            int(x) for x in raw_c_genres
+            if str(x).isdigit() or isinstance(x, (int, np.integer))
+        }
+
+        # Copertura asimmetrica concava
         overlap = target_genres.intersection(c_genres)
         raw_cov = (len(overlap) / len_target_g) if len_target_g > 0 else 0.0
         genre_coverage = np.sqrt(raw_cov)
 
-        # TMDB collection franchise affinity
+        # Franchise boost oggettivo da TMDB collection
         c_coll = c_row.get("collection_id")
         saga_boost = (
             0.18
             if (
-                target_coll is not None
-                and c_coll is not None
-                and not pd.isna(target_coll)
-                and not pd.isna(c_coll)
-                and target_coll == c_coll
+                    target_coll is not None
+                    and c_coll is not None
+                    and not pd.isna(target_coll)
+                    and not pd.isna(c_coll)
+                    and target_coll == c_coll
             )
             else 0.0
         )
 
-        # Visual medium alignment (Live-action vs. Animation)
-        is_cand_anim = 16 in c_genres
-        anim_penalty = 0.08 if (is_target_anim != is_cand_anim) else 0.0
+        # Soft prior di popolarità/affidabilità (scala logaritmica sui voti, max +0.04)
+        v_count = float(c_row.get("vote_count", 0))
+        pop_boost = 0.04 * min(1.0, np.log10(max(v_count, 1.0)) / 4.0)
 
-        # General scoring formula
+        # Coerenza di formato (Live-Action vs Animazione)
+        is_cand_anim = 16 in c_genres
+        if is_target_anim != is_cand_anim:
+            anim_penalty = 0.25
+        else:
+            anim_penalty = 0.0
+
         score = (
-            (0.75 * sem_score)
-            + (0.25 * genre_coverage)
-            + saga_boost
-            - anim_penalty
+                (0.72 * sem_score)
+                + (0.24 * genre_coverage)
+                + saga_boost
+                + pop_boost
+                - anim_penalty
         )
         final_scores.append(score)
 
@@ -115,7 +138,7 @@ def get_semantic_recommendations(
     sorted_order = np.argsort(-final_scores)
     top_indices = valid_indices[sorted_order]
 
-    # 4. Interface filters and serialization
+    # 4. Formattazione e filtri a runtime (provider streaming / generi specifici)
     results = []
     for idx in top_indices:
         row = df_meta.iloc[idx].to_dict()

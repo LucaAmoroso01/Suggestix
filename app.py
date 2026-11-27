@@ -10,13 +10,23 @@ from tmdb_api import (
     get_watch_providers,
     get_trailer_url,
     search_media,
-    get_filtered_recommendations,
     discover_single_page,
 )
 
 if not TMDB_TOKEN:
     st.error("Chiave TMDB_READ_TOKEN non configurata né in .env né nei Secrets di Streamlit!")
     st.stop()
+
+# Mappa lingue: etichetta UI -> codice ISO TMDB
+LANGUAGES_MAP = {
+    "Inglese": "en",
+    "Italiano": "it",
+    "Francese": "fr",
+    "Spagnolo": "es",
+    "Tedesco": "de",
+    "Giapponese": "ja",
+    "Coreano": "ko",
+}
 
 
 def render_providers_icons_only(providers: list[dict]):
@@ -118,10 +128,10 @@ def render_cards_grid(items: list[dict]):
                         )
 
                     st.markdown(
-                        f"<div class='movie-title-box'><b>{titolo}</b> ({anno})<br><small style='color:#94a3b8;'>{tipo_label} • ⭐ {voto}/10</small></div>", 
+                        f"<div class='movie-title-box'><b>{titolo}</b> ({anno})<br><small style='color:#94a3b8;'>{tipo_label} • ⭐ {voto}/10</small></div>",
                         unsafe_allow_html=True
                     )
-                    
+
                     with st.expander("Dettagli"):
                         trama_testo, is_en = get_overview_with_fallback(r["id"], m_type, r.get("overview"))
                         if is_en:
@@ -129,8 +139,8 @@ def render_cards_grid(items: list[dict]):
                         st.write(trama_testo)
 
                         generi_item = list(dict.fromkeys([
-                            GENRE_ID_TO_NAME.get(gid) 
-                            for gid in r.get("genre_ids", []) 
+                            GENRE_ID_TO_NAME.get(gid)
+                            for gid in r.get("genre_ids", [])
                             if gid in GENRE_ID_TO_NAME
                         ]))
                         if r.get("original_language") == "ko" and 18 in r.get("genre_ids", []):
@@ -149,13 +159,11 @@ def render_cards_grid(items: list[dict]):
                             render_providers_icons_only(provs)
 
 
-# URL pubblico dell'icona dal tuo repository GitHub (usato da Safari/Chrome su mobile)
-ICON_URL = "https://github.com/LucaAmoroso01/Suggestix/blob/main/icon.jpg"
+ICON_URL = "https://raw.githubusercontent.com/LucaAmoroso01/Suggestix/main/icon.jpg"
 
-# Configurazione della pagina (usa direttamente il file locale per la scheda del browser)
 st.set_page_config(
     page_title="Suggestix",
-    page_icon="icon.jpg",
+    page_icon=ICON_URL,
     layout="wide"
 )
 
@@ -179,12 +187,13 @@ st.markdown(f"""
     visibility: hidden !important;
     height: 0 !important;
   }}
+</style>
 """, unsafe_allow_html=True)
 
 st.title("🎬 Suggestix")
 
 query = st.text_input(
-    "Cerca un titolo (lascia vuoto per esplorare direttamente con i filtri):", 
+    "Cerca un titolo (lascia vuoto per esplorare direttamente con i filtri):",
     placeholder="Es. Inception, Dark, Breaking Bad..."
 )
 
@@ -203,8 +212,8 @@ with col_tipo:
 
 with col_gen:
     filtro_generi = st.multiselect(
-        "Generi:", 
-        options=sorted(list(UNIFIED_GENRES.keys())), 
+        "Generi:",
+        options=sorted(list(UNIFIED_GENRES.keys())),
         placeholder="Tutti i generi"
     )
 
@@ -216,10 +225,18 @@ with col_sort:
     sort_key = "vote_average.desc" if ordinamento == "Voto medio più alto" else "popularity.desc"
 
 # Riga Filtri 2
-col_yr, col_prov = st.columns([1.5, 2.5])
+col_yr, col_lang, col_prov = st.columns([1.2, 1.3, 1.5])
 
 with col_yr:
     year_range = st.slider("Periodo di uscita:", 1970, 2026, (1995, 2026))
+
+with col_lang:
+    selected_lang_names = st.multiselect(
+        "Lingua originale:",
+        options=list(LANGUAGES_MAP.keys()),
+        placeholder="Tutte le lingue"
+    )
+    selected_lang_codes = tuple(LANGUAGES_MAP[name] for name in selected_lang_names)
 
 with col_prov:
     selected_providers_names = st.multiselect(
@@ -237,7 +254,7 @@ st.divider()
 # Rendering pagina
 if query.strip():
     risultati = search_media(query.strip(), media_type_filter)
-    
+
     if not risultati:
         st.warning("Nessun titolo trovato con questi parametri.")
     else:
@@ -263,12 +280,13 @@ if query.strip():
                 st.info("Nessuna locandina")
         with c_info:
             nome_sel = selected_item.get("title") if media_type == "movie" else selected_item.get("name")
-            data_sel = selected_item.get("release_date") if media_type == "movie" else selected_item.get("first_air_date")
+            data_sel = selected_item.get("release_date") if media_type == "movie" else selected_item.get(
+                "first_air_date")
             voto_sel = round(selected_item.get("vote_average", 0), 1)
-            
+
             generi_sel = list(dict.fromkeys([
-                GENRE_ID_TO_NAME.get(gid) 
-                for gid in selected_item.get("genre_ids", []) 
+                GENRE_ID_TO_NAME.get(gid)
+                for gid in selected_item.get("genre_ids", [])
                 if gid in GENRE_ID_TO_NAME
             ]))
             if selected_item.get("original_language") == "ko" and 18 in selected_item.get("genre_ids", []):
@@ -276,8 +294,9 @@ if query.strip():
 
             st.subheader(f"{nome_sel} ({data_sel[:4] if data_sel else 'N/D'})")
             st.write(f"⭐ **Voto:** {voto_sel}/10 | 🏷️ **Generi:** {', '.join(generi_sel) if generi_sel else 'N/D'}")
-            
-            trama_principale, is_en_sel = get_overview_with_fallback(media_id, media_type, selected_item.get("overview"))
+
+            trama_principale, is_en_sel = get_overview_with_fallback(media_id, media_type,
+                                                                     selected_item.get("overview"))
             if is_en_sel:
                 st.caption("⚠️ *Trama in inglese:*")
             st.write(trama_principale)
@@ -299,26 +318,12 @@ if query.strip():
             target_media_type=media_type,
             top_k=MAX_CONSIGLIATI,
             min_rating=min_rating,
+            languages=selected_lang_codes,
             genre_names=tuple(filtro_generi),
             year_range=year_range,
             provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
             media_type_filter=media_type_filter
         )
-
-        if raccomandati_filtrati is not None:
-            st.caption(f"🟢 **Motore attivo:** Embeddings Semantici — Trovati {len(raccomandati_filtrati)} elementi")
-        else:
-            st.caption("🟡 **Motore attivo:** Fallback API TMDB")
-            raccomandati_filtrati = get_filtered_recommendations(
-                media_id=media_id,
-                media_type=media_type,
-                min_rating=min_rating,
-                sort_by=sort_key,
-                genre_names=tuple(filtro_generi),
-                provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
-                year_range=year_range,
-                max_total_results=MAX_CONSIGLIATI
-            )
 
         if not raccomandati_filtrati:
             st.info("Nessun titolo simile soddisfa tutti i filtri impostati.")
@@ -327,7 +332,7 @@ if query.strip():
                 render_cards_grid(raccomandati_filtrati)
             except Exception as e:
                 st.error(f"Errore nel rendering delle card: {e}")
-                st.write(raccomandati_filtrati[:2])  # Mostra la struttura del primo record per capire il crash
+                st.write(raccomandati_filtrati[:2])
 
 else:
     col_head, col_rnd = st.columns([3, 1])
@@ -368,7 +373,7 @@ else:
         rp_title = rp.get("title") if rp_type == "movie" else rp.get("name")
         rp_date = rp.get("release_date") if rp_type == "movie" else rp.get("first_air_date")
         rp_year = rp_date[:4] if rp_date else "N/D"
-        
+
         with st.container():
             st.info(f"🎯 **Pescata per te:** {rp_title} ({rp_year}) — ⭐ {round(rp.get('vote_average', 0), 1)}/10")
             c_rp1, c_rp2 = st.columns([1, 4])
@@ -399,7 +404,9 @@ else:
                 st.session_state.current_page -= 1
                 st.rerun()
         with b2:
-            st.markdown(f"<div style='text-align: center; color: #94a3b8; padding-top: 8px;'>Pagina {st.session_state.current_page}</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='text-align: center; color: #94a3b8; padding-top: 8px;'>Pagina {st.session_state.current_page}</div>",
+                unsafe_allow_html=True)
         with b3:
             if st.button("Successiva ➡️", disabled=not has_next):
                 st.session_state.current_page += 1
