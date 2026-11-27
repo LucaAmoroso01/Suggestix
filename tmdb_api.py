@@ -161,7 +161,8 @@ def discover_single_page(
     sort_by: str, 
     provider_ids: tuple[int, ...] | None,
     year_range: tuple[int, int],
-    page: int
+    page: int,
+    with_original_language: str | None = None
 ) -> tuple[list[dict], bool, int]:
     target_types = ["movie", "tv"] if media_type_filter == "all" else [media_type_filter]
     collected = []
@@ -177,7 +178,11 @@ def discover_single_page(
             "vote_count.gte": 25,
             "watch_region": "IT"
         }
-        
+
+        # Applica il filtro della lingua originale scelto nella UI
+        if with_original_language:
+            params["with_original_language"] = with_original_language
+
         min_y, max_y = year_range
         if m_type == "movie":
             params["primary_release_date.gte"] = f"{min_y}-01-01"
@@ -192,7 +197,8 @@ def discover_single_page(
             for g_name in genre_names:
                 cfg = UNIFIED_GENRES.get(g_name, {})
                 ids_for_type.extend(cfg.get(m_type, []))
-                if "original_language" in cfg:
+                # Se l'utente non ha specificato una lingua manuale e seleziona K-Drama, usa 'ko'
+                if not with_original_language and "original_language" in cfg:
                     params["with_original_language"] = cfg["original_language"]
 
             if ids_for_type:

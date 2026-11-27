@@ -237,6 +237,7 @@ with col_lang:
         placeholder="Tutte le lingue"
     )
     selected_lang_codes = tuple(LANGUAGES_MAP[name] for name in selected_lang_names)
+    with_lang_str = "|".join(selected_lang_codes) if selected_lang_codes else None
 
 with col_prov:
     selected_providers_names = st.multiselect(
@@ -348,7 +349,8 @@ else:
         sort_by=sort_key,
         provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
         year_range=year_range,
-        page=st.session_state.current_page
+        page=st.session_state.current_page,
+        with_original_language=with_lang_str
     )
 
     if trigger_random:
@@ -360,7 +362,8 @@ else:
             sort_by="popularity.desc",
             provider_ids=tuple(selected_provider_ids) if selected_provider_ids else None,
             year_range=year_range,
-            page=random_page
+            page=random_page,
+            with_original_language=with_lang_str
         )
         if rnd_pool:
             st.session_state.random_pick = random.choice(rnd_pool)
