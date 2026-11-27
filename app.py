@@ -161,6 +161,29 @@ def render_cards_grid(items: list[dict]):
 
 ICON_URL = "https://raw.githubusercontent.com/LucaAmoroso01/Suggestix/main/icon.jpg"
 
+components.html(
+    f"""
+    <script>
+      const parentDoc = window.parent.document;
+
+      // Favicon standard
+      let linkFav = parentDoc.querySelector("link[rel*='icon']") || parentDoc.createElement('link');
+      linkFav.type = 'image/jpeg';
+      linkFav.rel = 'shortcut icon';
+      linkFav.href = '{ICON_URL}';
+      parentDoc.getElementsByTagName('head')[0].appendChild(linkFav);
+
+      // Icona Apple / PWA per schermata Home
+      let linkTouch = parentDoc.querySelector("link[rel='apple-touch-icon']") || parentDoc.createElement('link');
+      linkTouch.rel = 'apple-touch-icon';
+      linkTouch.href = '{ICON_URL}';
+      parentDoc.getElementsByTagName('head')[0].appendChild(linkTouch);
+    </script>
+    """,
+    height=0,
+    width=0
+)
+
 st.set_page_config(
     page_title="Suggestix",
     page_icon=ICON_URL,
